@@ -196,8 +196,13 @@
   var heroBuilt = false;
   var scrollBuilt = false;
 
+  /* motionForced — set by the ?debug panel button (explicit user
+     consent) and kept for the browser session. */
+  var motionForced = false;
+  try { if (sessionStorage.getItem('perfekt-motion-force') === '1') motionForced = true; } catch (e) {}
+
   function gsapReady() {
-    return !prefersReduced && !!window.gsap && !!window.ScrollTrigger;
+    return (motionForced || !prefersReduced) && !!window.gsap && !!window.ScrollTrigger;
   }
 
   /* 3a. Hero entrance — slow and deliberate (~3.8s). Reusable: the
@@ -365,7 +370,7 @@
 
   /* 3c. ?tour — automatic guided scroll through the whole page.
      Open /?tour to watch every animation fire, section by section. */
-  if (/[?&]tour\b/.test(window.location.search) && !prefersReduced) {
+  if (/[?&]tour\b/.test(window.location.search) && (motionForced || !prefersReduced)) {
     (function tour() {
       var ids = ['studio', 'approach', 'projects', 'philosophy', 'contact'];
       var i = 0;
@@ -400,27 +405,47 @@
       '<div style="font-weight:700;letter-spacing:.08em;margin-bottom:8px;color:#E3482F">PERFEKT MOTION DEBUG</div>' +
       '<div id="dp-state" style="white-space:pre-wrap;margin-bottom:10px"></div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+      '<button id="dp-force" style="font:inherit;padding:6px 10px;border:1px solid #E3482F;background:#E3482F;color:#fff;font-weight:700;cursor:pointer">Force motion ON</button>' +
       '<button id="dp-replay" style="font:inherit;padding:6px 10px;border:1px solid #F4F2EC;background:none;color:#F4F2EC;cursor:pointer">Replay intro</button>' +
       '<button id="dp-tour" style="font:inherit;padding:6px 10px;border:1px solid #F4F2EC;background:none;color:#F4F2EC;cursor:pointer">Start tour</button>' +
       '</div>';
     doc.body.appendChild(host);
 
+    function whyNotRunning() {
+      if (root.classList.contains('has-motion')) return 'RUNNING';
+      if (!window.gsap) return 'GSAP file not loaded (ad-blocker or stale cache)';
+      if (!window.ScrollTrigger) return 'ScrollTrigger not loaded';
+      if (prefersReduced) return 'browser/device "reduce motion" is ON';
+      return 'unknown';
+    }
+
     function refresh() {
       var lines = [];
-      lines.push('JS engine:        ' + (window.gsap ? 'gsap ' + (window.gsap.version || 'loaded') : 'MISSING'));
+      lines.push('GSAP:             ' + (window.gsap ? 'gsap ' + (window.gsap.version || 'loaded') : 'MISSING'));
       lines.push('ScrollTrigger:    ' + (window.ScrollTrigger ? 'loaded' : 'MISSING'));
       lines.push('reduced-motion:   ' + prefersReduced);
+      lines.push('forced by user:   ' + motionForced);
       lines.push('has-motion class: ' + root.classList.contains('has-motion'));
       var st = window.ScrollTrigger ? window.ScrollTrigger.getAll().length : 0;
       lines.push('active triggers:  ' + st);
-      var contactEl = doc.querySelector('[data-contact-status]');
-      lines.push('contact (new?):   ' + (contactEl && /@perfekt/.test(contactEl.textContent) ? 'YES (fresh code)' : 'OLD CACHED COPY'));
-      var bar = doc.querySelector('.scroll-progress__bar');
-      lines.push('progress bar:     ' + (bar ? 'present' : 'MISSING (old copy)'));
+      lines.push('contact (new?):   ' + (doc.querySelector('[data-contact-status]') && /@perfekt/.test(doc.querySelector('[data-contact-status]').textContent) ? 'YES (fresh code)' : 'OLD CACHED COPY'));
+      lines.push('STATUS:           ' + whyNotRunning());
       document.getElementById('dp-state').textContent = lines.join('\n');
     }
     refresh();
     setInterval(refresh, 800);
+
+    document.getElementById('dp-force').addEventListener('click', function () {
+      if (!window.gsap || !window.ScrollTrigger) {
+        alert('The GSAP files are not loaded. Open this page with ad-blockers disabled and hard-reload (Ctrl+Shift+R).');
+        return;
+      }
+      motionForced = true;
+      try { sessionStorage.setItem('perfekt-motion-force', '1'); } catch (e) {}
+      refresh();
+      if (!heroBuilt) buildHero();
+      if (!scrollBuilt) buildScroll();
+    });
 
     document.getElementById('dp-replay').addEventListener('click', function () {
       if (!window.gsap) { alert('GSAP is not loaded — hard-reload (Ctrl+Shift+R) first.'); return; }
