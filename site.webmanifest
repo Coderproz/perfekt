@@ -1,0 +1,16 @@
+{
+  "name": "PERFEKT Solutions",
+  "short_name": "PERFEKT",
+  "description": "Independent technology studio building thoughtful digital products and practical technology.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F4F2EC",
+  "theme_color": "#19332F",
+  "icons": [
+    {
+      "src": "/assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en" class="no-js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found — PERFEKT Solutions</title>
+<meta name="description" content="The page you are looking for was moved, renamed, or never built.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#19332F">
+<meta name="color-scheme" content="light">
+
+<link rel="icon" href="/assets/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" sizes="180x180">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+
+<script>document.documentElement.classList.remove('no-js');document.documentElement.classList.add('js');</script>
+
+<style>
+  .notfound {
+    min-height: calc(100svh - 200px);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding-block: clamp(60px, 12vw, 140px);
+    gap: 20px;
+  }
+  .notfound .label { color: var(--ink-faint); }
+  .notfound__num {
+    font-size: clamp(4rem, 12vw, 7.5rem);
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.045em;
+    color: var(--ink);
+  }
+  .notfound__num .accent-dot { margin-left: -0.08em; }
+  .notfound .lead { margin-top: 4px; }
+  .notfound .btn { align-self: flex-start; margin-top: 14px; }
+</style>
+</head>
+<body>
+
+<a class="skip-link" href="#main">Skip to content</a>
+
+<main id="main" class="wrap notfound">
+  <span class="label">Error 404</span>
+  <p class="notfound__num" aria-hidden="true">404<span class="accent-dot">.</span></p>
+  <h1 class="heading">This page does not exist.</h1>
+  <p class="lead">It was moved, renamed, or never built. The rest of the studio, however, is very much here.</p>
+  <a class="btn btn--ink" href="/">
+    <span>Back to the studio</span>
+    <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M1.5 8h12M9 3.5 13.5 8 9 12.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="square"/></svg>
+  </a>
+</main>
+
+</body>
+</html>

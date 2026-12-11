@@ -1,6 +1,8 @@
 /* =========================================================
    PERFEKT Solutions — interactions
-   No dependencies. Progressive enhancement only.
+   GSAP + ScrollTrigger are self-hosted in /vendor.
+   Progressive enhancement: without them (or with reduced
+   motion) the page renders fully visible and static.
    ========================================================= */
 (function () {
   'use strict';
@@ -12,7 +14,7 @@
      --------------------------------------------------------- */
   var CONFIG = {
     contact: {
-      email: '',   // e.g. 'hello@perfekt.solutions'
+      email: 'hello@perfekt.solutions',
       url: ''      // optional: a contact page or scheduling link
     }
   };
@@ -20,6 +22,12 @@
   var doc = document;
   var root = doc.documentElement;
   var prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ---------------------------------------------------------
+     0. Footer year
+     --------------------------------------------------------- */
+  var year = doc.querySelector('[data-year]');
+  if (year) year.textContent = String(new Date().getFullYear());
 
   /* ---------------------------------------------------------
      1. Sticky header: compact state + active section
@@ -57,7 +65,7 @@
       var active = !!current && link.getAttribute('href') === '#' + current.id;
       link.classList.toggle('is-active', active);
       if (active) {
-        link.setAttribute('aria-current', 'true');
+        link.setAttribute('aria-current', 'location');
       } else {
         link.removeAttribute('aria-current');
       }
@@ -173,28 +181,266 @@
   }
 
   /* ---------------------------------------------------------
-     3. Section reveals
+     3. Motion — GSAP + ScrollTrigger (self-hosted in /vendor)
+     Cinematic, restrained: masked headline rise on load,
+     staggered section entrances, scrubbed hairlines and
+     gentle parallax while scrolling.
+
+     Robustness contract:
+     - html.has-motion is added only when GSAP is present and
+       motion is allowed; the CSS hides nothing without it.
+     - No JS / failed GSAP / reduced motion -> fully visible,
+       static page.
      --------------------------------------------------------- */
-  var revealItems = doc.querySelectorAll('.reveal');
+  var EASE = 'power3.out';
+  var heroBuilt = false;
+  var scrollBuilt = false;
 
-  if ('IntersectionObserver' in window && !prefersReduced) {
-    var observer = new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('is-visible');
-          observer.unobserve(entry.target);
-        }
-      });
-    }, { threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
+  function gsapReady() {
+    return !prefersReduced && !!window.gsap && !!window.ScrollTrigger;
+  }
 
-    Array.prototype.forEach.call(revealItems, function (item) {
-      observer.observe(item);
-    });
-  } else {
-    Array.prototype.forEach.call(revealItems, function (item) {
-      item.classList.add('is-visible');
+  /* 3a. Hero entrance — slow and deliberate (~3.8s). Reusable: the
+     ?debug panel can replay it on explicit user action. */
+  function playIntro() {
+    var gsap = window.gsap;
+
+    root.classList.add('has-motion');
+
+    gsap.set(['.hero__meta', '.hero__lead', '.hero__foot'], { opacity: 0, y: 0 });
+    gsap.set('.hero__meta', { y: 14 });
+    gsap.set('.hero__lead', { y: 26 });
+    gsap.set('.hero__foot', { y: 10 });
+    gsap.set('.hero__brand', { opacity: 0, scale: 0.94 });
+    gsap.set('.line-mask > .display__line', { yPercent: 112 });
+
+    gsap.timeline({ defaults: { ease: EASE } })
+      .to('.hero__meta', { opacity: 1, y: 0, duration: 0.9 }, 0.15)
+      .to('.line-mask > .display__line', { yPercent: 0, duration: 1.3, stagger: 0.28, ease: 'power3.out' }, 0.45)
+      .to('.hero__lead', { opacity: 1, y: 0, duration: 1.1 }, 1.15)
+      .to('.hero__brand', { opacity: 1, scale: 1, duration: 1.4, ease: 'power2.out' }, 1.35)
+      .to('.hero__foot', { opacity: 1, y: 0, duration: 1.0 }, 1.8);
+  }
+
+  function buildHero() {
+    if (heroBuilt || !gsapReady()) return;
+    heroBuilt = true;
+    playIntro();
+
+    /* Ambient: a slow, barely-there float on the hero mark (yoyo).
+       Sits on .plate so it never fights the scrub parallax on
+       .brand__frame. */
+    window.gsap.to('.hero__brand .plate', {
+      y: -8,
+      duration: 3.4,
+      ease: 'sine.inOut',
+      yoyo: true,
+      repeat: -1,
+      delay: 2.8
     });
   }
+
+  /* 3b. Scroll choreography — after fonts, so positions measure true */
+  function buildScroll() {
+    if (scrollBuilt || !heroBuilt) return;
+    scrollBuilt = true;
+    var gsap = window.gsap;
+    var ST = window.ScrollTrigger;
+
+    gsap.registerPlugin(ST);
+
+    /* Scroll progress hairline */
+    gsap.to('.scroll-progress__bar', {
+      scaleX: 1,
+      ease: 'none',
+      scrollTrigger: { trigger: doc.body, start: 'top top', end: 'bottom bottom', scrub: 0.4 }
+    });
+
+    /* Section rules draw in as each section enters */
+    gsap.utils.toArray('.section-rule').forEach(function (rule) {
+      gsap.fromTo(rule, { scaleX: 0 }, {
+        scaleX: 1,
+        ease: 'none',
+        scrollTrigger: {
+          trigger: rule.parentNode,
+          start: 'top 90%',
+          end: 'top 45%',
+          scrub: true
+        }
+      });
+    });
+
+    /* Headings and copy rise in, once */
+    gsap.utils.toArray('.reveal').forEach(function (el) {
+      gsap.fromTo(el,
+        { opacity: 0, y: 44 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 1.1,
+          ease: EASE,
+          scrollTrigger: { trigger: el, start: 'top 84%', once: true }
+        }
+      );
+    });
+
+    /* Principles — staggered rows */
+    gsap.fromTo('.principle', { opacity: 0, y: 48 }, {
+      opacity: 1,
+      y: 0,
+      duration: 1.0,
+      stagger: 0.18,
+      ease: EASE,
+      scrollTrigger: { trigger: '.principles', start: 'top 82%', once: true }
+    });
+
+    /* Project card settles in; its mark drifts on scroll */
+    gsap.fromTo('.project', { opacity: 0, y: 56, scale: 0.985 }, {
+      opacity: 1,
+      y: 0,
+      scale: 1,
+      duration: 1.2,
+      ease: EASE,
+      scrollTrigger: { trigger: '.project', start: 'top 84%', once: true }
+    });
+    gsap.to('.project__mark', {
+      y: -26,
+      ease: 'none',
+      scrollTrigger: { trigger: '.project', start: 'top bottom', end: 'bottom top', scrub: true }
+    });
+
+    /* Hero mark parallax (desktop) */
+    if (window.matchMedia('(min-width: 900px)').matches) {
+      gsap.to('.hero__brand .brand__frame', {
+        y: 34,
+        ease: 'none',
+        scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true }
+      });
+    }
+
+    ST.refresh();
+  }
+
+  function teardownMotion() {
+    if (!window.gsap) return;
+    heroBuilt = false;
+    scrollBuilt = false;
+    window.ScrollTrigger.getAll().forEach(function (st) { st.kill(); });
+    window.gsap.killTweensOf('*');
+    /* killTweensOf does not clear inline styles — restore visibility */
+    window.gsap.set('.line-mask > .display__line', { yPercent: 0 });
+    window.gsap.set(['.hero__meta', '.hero__lead', '.hero__foot'], { opacity: 1, y: 0 });
+    window.gsap.set('.hero__brand', { opacity: 1, scale: 1 });
+    window.gsap.set('.reveal', { opacity: 1, y: 0 });
+    window.gsap.set('.principle', { opacity: 1, y: 0 });
+    window.gsap.set('.project', { opacity: 1, y: 0, scale: 1 });
+    window.gsap.set('.section-rule', { scaleX: 1 });
+    window.gsap.set('.project__mark', { y: 0 });
+    window.gsap.set('.hero__brand .plate', { y: 0 });
+    root.classList.remove('has-motion');
+  }
+
+  buildHero();
+
+  /* Wait for webfonts so scroll positions measure correctly (capped at 1.2s). */
+  if (doc.fonts && doc.fonts.ready && doc.fonts.ready.then) {
+    doc.fonts.ready.then(function () { setTimeout(buildScroll, 0); });
+    setTimeout(buildScroll, 1200);
+  } else {
+    buildScroll();
+  }
+
+  /* Respect a runtime change of the reduced-motion preference. */
+  var motionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var onMotionPref = function () {
+    if (motionMq.matches) {
+      teardownMotion();
+    } else {
+      buildHero();
+      buildScroll();
+    }
+  };
+  if (motionMq.addEventListener) motionMq.addEventListener('change', onMotionPref);
+  else if (motionMq.addListener) motionMq.addListener(onMotionPref);
+
+  /* 3c. ?tour — automatic guided scroll through the whole page.
+     Open /?tour to watch every animation fire, section by section. */
+  if (/[?&]tour\b/.test(window.location.search) && !prefersReduced) {
+    (function tour() {
+      var ids = ['studio', 'approach', 'projects', 'philosophy', 'contact'];
+      var i = 0;
+      function next() {
+        if (i >= ids.length) {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
+        var el = doc.getElementById(ids[i++]);
+        if (!el) { next(); return; }
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        setTimeout(next, 2400);
+      }
+      /* wait for the hero entrance to finish first */
+      setTimeout(next, 4600);
+    })();
+  }
+
+  /* ---------------------------------------------------------
+     3d. ?debug — on-page diagnostics + manual motion triggers.
+     Open /?debug to see why (or not why) motion runs, and to
+     replay the intro / start the tour on explicit user action.
+     --------------------------------------------------------- */
+  function buildDebugPanel() {
+    var host = doc.createElement('div');
+    host.id = 'debug-panel';
+    host.style.cssText =
+      'position:fixed;right:12px;bottom:12px;z-index:9999;max-width:320px;' +
+      'background:#17191A;color:#F4F2EC;font:12px/1.5 monospace;padding:12px 14px;' +
+      'border:1px solid #E3482F;box-shadow:0 8px 24px rgba(0,0,0,.35);';
+    host.innerHTML =
+      '<div style="font-weight:700;letter-spacing:.08em;margin-bottom:8px;color:#E3482F">PERFEKT MOTION DEBUG</div>' +
+      '<div id="dp-state" style="white-space:pre-wrap;margin-bottom:10px"></div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+      '<button id="dp-replay" style="font:inherit;padding:6px 10px;border:1px solid #F4F2EC;background:none;color:#F4F2EC;cursor:pointer">Replay intro</button>' +
+      '<button id="dp-tour" style="font:inherit;padding:6px 10px;border:1px solid #F4F2EC;background:none;color:#F4F2EC;cursor:pointer">Start tour</button>' +
+      '</div>';
+    doc.body.appendChild(host);
+
+    function refresh() {
+      var lines = [];
+      lines.push('JS engine:        ' + (window.gsap ? 'gsap ' + (window.gsap.version || 'loaded') : 'MISSING'));
+      lines.push('ScrollTrigger:    ' + (window.ScrollTrigger ? 'loaded' : 'MISSING'));
+      lines.push('reduced-motion:   ' + prefersReduced);
+      lines.push('has-motion class: ' + root.classList.contains('has-motion'));
+      var st = window.ScrollTrigger ? window.ScrollTrigger.getAll().length : 0;
+      lines.push('active triggers:  ' + st);
+      var contactEl = doc.querySelector('[data-contact-status]');
+      lines.push('contact (new?):   ' + (contactEl && /@perfekt/.test(contactEl.textContent) ? 'YES (fresh code)' : 'OLD CACHED COPY'));
+      var bar = doc.querySelector('.scroll-progress__bar');
+      lines.push('progress bar:     ' + (bar ? 'present' : 'MISSING (old copy)'));
+      document.getElementById('dp-state').textContent = lines.join('\n');
+    }
+    refresh();
+    setInterval(refresh, 800);
+
+    document.getElementById('dp-replay').addEventListener('click', function () {
+      if (!window.gsap) { alert('GSAP is not loaded — hard-reload (Ctrl+Shift+R) first.'); return; }
+      refresh();
+      playIntro();
+    });
+    document.getElementById('dp-tour').addEventListener('click', function () {
+      if (!window.gsap) { alert('GSAP is not loaded — hard-reload (Ctrl+Shift+R) first.'); return; }
+      var ids = ['studio', 'approach', 'projects', 'philosophy', 'contact'];
+      var i = 0;
+      (function next() {
+        if (i >= ids.length) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+        var el = doc.getElementById(ids[i++]);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        setTimeout(next, 2400);
+      })();
+    });
+  }
+
+  if (/[?&]debug\b/.test(window.location.search)) buildDebugPanel();
 
   /* ---------------------------------------------------------
      4. Contact details (configurable)

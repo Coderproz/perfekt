@@ -36,11 +36,8 @@
 
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
 
-  /* logo artwork crop box (transparent padding compensation) */
-  --logo-ratio: 1015 / 829;
-  --logo-zoom: 142.66%;
-  --logo-offset-x: -21.38%;
-  --logo-offset-y: -19.06%;
+  /* tight-cropped logo artwork (transparent halo removed at source) */
+  --logo-ratio: 640 / 524;
 }
 
 /* ---------- 2. Reset ---------- */
@@ -231,8 +228,7 @@ h1, h2, h3, p, li, dd, dt { overflow-wrap: break-word; }
   height: 100%;
 }
 
-/* Logo — original PNG asset, transparent padding compensated,
-   artwork itself never cropped or redrawn. */
+/* Logo — tight-cropped asset, no in-page cropping required. */
 .brand {
   display: inline-flex;
   align-items: center;
@@ -240,7 +236,6 @@ h1, h2, h3, p, li, dd, dt { overflow-wrap: break-word; }
   flex: none;
 }
 .brand__frame {
-  position: relative;
   display: block;
   inline-size: var(--brand-w, 64px);
   aspect-ratio: var(--logo-ratio);
@@ -248,13 +243,11 @@ h1, h2, h3, p, li, dd, dt { overflow-wrap: break-word; }
   flex: none;
   transition: inline-size 0.28s var(--ease);
 }
+.brand__frame picture { display: block; }
 .brand__frame img {
-  position: absolute;
-  top: var(--logo-offset-y);
-  left: var(--logo-offset-x);
-  width: var(--logo-zoom);
-  height: auto;
-  max-width: none;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
 }
 .site-header.is-compact .brand__frame { --brand-w: 52px; }
 
@@ -421,11 +414,14 @@ h1, h2, h3, p, li, dd, dt { overflow-wrap: break-word; }
   margin-top: clamp(26px, 3.6vw, 40px);
 }
 
-.hero__brand { align-self: start; --logo-w: clamp(120px, 22vw, 170px); }
+.hero__brand { align-self: start; justify-self: end; --logo-w: clamp(88px, 16vw, 170px); }
 .plate {
   display: inline-block;
   line-height: 0;
 }
+/* light logo crop is 640×526; keep its exact aspect where it is used */
+.brand__frame.brand__frame--hero,
+.brand__frame.brand__frame--footer { --logo-ratio: 640 / 526; }
 .brand__frame.brand__frame--hero { --brand-w: var(--logo-w); }
 
 
@@ -845,36 +841,76 @@ h1, h2, h3, p, li, dd, dt { overflow-wrap: break-word; }
   max-width: none;
 }
 
-/* ---------- 16. Reveal / motion ---------- */
-.js .reveal {
-  opacity: 0;
-  transform: translate3d(0, 14px, 0);
-  transition: opacity 0.7s var(--ease), transform 0.7s var(--ease);
-  will-change: opacity, transform;
+/* ---------- 16. Motion system (GSAP ScrollTrigger) ----------
+   Hidden starting states apply ONLY when JS confirms GSAP is loaded and the
+   user allows motion (html.has-motion). Without that gate everything is
+   visible, so the page degrades gracefully with no JS, a failed script, or
+   prefers-reduced-motion. GSAP then animates from these states to the rest. */
+
+/* Scroll progress hairline */
+.scroll-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 210;
+  pointer-events: none;
 }
-.js .reveal.is-visible {
-  opacity: 1;
-  transform: none;
-  will-change: auto;
+.scroll-progress__bar {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  background: var(--vermilion);
+  transform: scaleX(0);
+  transform-origin: left center;
 }
-.js .principle.reveal:nth-child(2) { transition-delay: 0.06s; }
-.js .principle.reveal:nth-child(3) { transition-delay: 0.12s; }
+
+/* Reveal: fade + rise, hidden only under motion */
+.has-motion .reveal { opacity: 0; }
+
+/* Line mask: headline lines rise out of a clipping window.
+   The hidden start position is set by GSAP (yPercent: 112) in
+   script.js — no CSS transform here, to avoid a double transform. */
+.line-mask { display: block; overflow: hidden; }
+.line-mask > .display__line { display: block; }
+
+/* Editorial stagger on the second hero line */
+.display__line--indent { padding-inline-start: clamp(0.5em, 7vw, 6.5em); }
+
+/* Parallax + settle targets */
+.parallax { will-change: transform; }
+.project { will-change: transform; }
 
 /* ---------- 16b. Small screens (<= 559px) ---------- */
 @media (max-width: 559px) {
-  .hero__brand {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 16px;
-  }
-
   .hero__actions { display: grid; gap: 10px; width: 100%; max-width: 320px; }
   .hero__actions .btn { width: 100%; }
 
+  .project { padding: 20px; }
+  .project__body { gap: 22px; }
+  .project__actions { gap: 14px; margin-top: 22px; }
+  .project__actions .btn { width: 100%; }
+  .project__note { flex: 1 1 100%; max-width: 34ch; }
   .project__top { align-items: flex-start; }
   .project__top .label { font-size: 0.625rem; letter-spacing: 0.14em; }
   .project__langs { white-space: nowrap; }
+
+  .brand__frame.brand__frame--footer { --brand-w: 112px; }
+  .footer__cols { gap: 26px; }
+}
+
+/* Phones and tablets: the mark sits at the bottom right as a signature,
+   directly above the hero's closing rule, instead of floating mid-air. */
+@media (max-width: 899px) {
+  .hero__inner { min-height: 0; }
+  .hero__row { display: contents; }
+  .hero__lead { margin-top: clamp(28px, 5vw, 56px); }
+  .hero__brand {
+    align-self: flex-end;
+    margin-top: auto;
+    padding-top: clamp(18px, 4vw, 30px);
+  }
 }
 
 /* ---------- 17. Breakpoints ---------- */
