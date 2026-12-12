@@ -201,30 +201,74 @@
   var motionForced = false;
   try { if (sessionStorage.getItem('perfekt-motion-force') === '1') motionForced = true; } catch (e) {}
 
+  var splits = [];   // active SplitText instances (reverted on teardown)
+  var lenis = null;  // Lenis smooth-scroll instance (killed on teardown)
+  var lenisTick = null; // gsap.ticker handle for the lenis raf
+
+  function hasFullEngine() {
+    return !!(window.gsap && window.ScrollTrigger && window.SplitText);
+  }
   function gsapReady() {
-    return (motionForced || !prefersReduced) && !!window.gsap && !!window.ScrollTrigger;
+    return (motionForced || !prefersReduced) && hasFullEngine();
   }
 
-  /* 3a. Hero entrance — slow and deliberate (~3.8s). Reusable: the
+  function revertSplits() {
+    splits.forEach(function (s) { try { s.revert(); } catch (e) {} });
+    splits = [];
+  }
+
+  /* 3a. Smooth scroll (Lenis) — buttery, inertial scrolling, the base
+     layer of the motion system. Runs even before scroll triggers. */
+  function buildLenis() {
+    if (lenis || !window.Lenis) return;
+    if (prefersReduced && !motionForced) return;
+    lenis = new window.Lenis({ lerp: 0.09, wheelMultiplier: 1 });
+    lenisTick = function (time) { lenis.raf(time * 1000); };
+    window.gsap.ticker.add(lenisTick);
+    window.gsap.ticker.lagSmoothing(0);
+    lenis.on('scroll', window.ScrollTrigger.update);
+  }
+
+  /* 3b. Hero entrance — per-character reveal of the display headline
+     (SplitText + line masks), then copy, brand, foot. Reusable: the
      ?debug panel can replay it on explicit user action. */
   function playIntro() {
     var gsap = window.gsap;
+    var lines = gsap.utils.toArray('.line-mask > .display__line');
 
     root.classList.add('has-motion');
+
+    /* Replay-safe: clear any previous split/state before starting */
+    revertSplits();
+    gsap.killTweensOf(['.hero__meta', '.hero__lead', '.hero__foot', '.hero__brand']);
 
     gsap.set(['.hero__meta', '.hero__lead', '.hero__foot'], { opacity: 0, y: 0 });
     gsap.set('.hero__meta', { y: 14 });
     gsap.set('.hero__lead', { y: 26 });
     gsap.set('.hero__foot', { y: 10 });
     gsap.set('.hero__brand', { opacity: 0, scale: 0.94 });
-    gsap.set('.line-mask > .display__line', { yPercent: 112 });
+
+    /* Split each line into masked chars. 3.15 structure:
+       <span overflow:clip> (mask)  >  <span>I</span> (char)
+       s.chars holds the inner char spans; the masks clip them. */
+    lines.forEach(function (line) {
+      var split = new window.SplitText(line, {
+        type: 'chars',
+        mask: 'chars',
+        tag: 'span',
+        aria: 'auto'
+      });
+      splits.push(split);
+    });
+    var chars = splits.reduce(function (acc, s) { return acc.concat(s.chars); }, []);
+    gsap.set(chars, { display: 'inline-block', yPercent: 112 });
 
     gsap.timeline({ defaults: { ease: EASE } })
       .to('.hero__meta', { opacity: 1, y: 0, duration: 0.9 }, 0.15)
-      .to('.line-mask > .display__line', { yPercent: 0, duration: 1.3, stagger: 0.28, ease: 'power3.out' }, 0.45)
-      .to('.hero__lead', { opacity: 1, y: 0, duration: 1.1 }, 1.15)
-      .to('.hero__brand', { opacity: 1, scale: 1, duration: 1.4, ease: 'power2.out' }, 1.35)
-      .to('.hero__foot', { opacity: 1, y: 0, duration: 1.0 }, 1.8);
+      .to(chars, { yPercent: 0, duration: 1.3, stagger: { each: 0.022, from: 'start' } }, 0.4)
+      .to('.hero__lead', { opacity: 1, y: 0, duration: 1.1 }, 1.4)
+      .to('.hero__brand', { opacity: 1, scale: 1, duration: 1.4, ease: 'power2.out' }, 1.6)
+      .to('.hero__foot', { opacity: 1, y: 0, duration: 1.0 }, 2.0);
   }
 
   function buildHero() {
@@ -232,20 +276,19 @@
     heroBuilt = true;
     playIntro();
 
-    /* Ambient: a slow, barely-there float on the hero mark (yoyo).
-       Sits on .plate so it never fights the scrub parallax on
-       .brand__frame. */
+    /* Ambient: a slow, barely-there float on the hero mark (yoyo). */
     window.gsap.to('.hero__brand .plate', {
       y: -8,
       duration: 3.4,
       ease: 'sine.inOut',
       yoyo: true,
       repeat: -1,
-      delay: 2.8
+      delay: 3.2
     });
   }
 
-  /* 3b. Scroll choreography — after fonts, so positions measure true */
+  /* 3c. Scroll choreography — after fonts, so positions measure true.
+     Includes the pinned horizontal case study (desktop >= 900px). */
   function buildScroll() {
     if (scrollBuilt || !heroBuilt) return;
     scrollBuilt = true;
@@ -253,6 +296,7 @@
     var ST = window.ScrollTrigger;
 
     gsap.registerPlugin(ST);
+    buildLenis();
 
     /* Scroll progress hairline */
     gsap.to('.scroll-progress__bar', {
@@ -299,149 +343,120 @@
       scrollTrigger: { trigger: '.principles', start: 'top 82%', once: true }
     });
 
-    /* Project card settles in; its mark drifts on scroll (see below) */
-    gsap.fromTo('.project', { opacity: 0, y: 56, scale: 0.985 }, {
-      opacity: 1,
-      y: 0,
-      scale: 1,
-      duration: 1.2,
-      ease: EASE,
-      scrollTrigger: { trigger: '.project', start: 'top 84%', once: true }
-    });
-
-    /* Hero recedes: the whole hero drifts up and fades as you leave it.
-       (desktop) — the signature "cinematic" moment. */
+    /* Hero mark parallax as you leave the hero (desktop) */
     if (window.matchMedia('(min-width: 900px)').matches) {
-      gsap.to('.hero__inner', {
-        y: -90,
-        opacity: 0.35,
-        ease: 'none',
-        scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom 30%', scrub: 0.5 }
-      });
       gsap.to('.hero__brand .brand__frame', {
-        y: 46,
+        y: 40,
         ease: 'none',
         scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true }
       });
     }
 
-    /* Infinite keyword ticker — a continuous, seamless horizontal loop.
-       Moves one group-width (50% of the doubled track) then repeats. */
-    var track = doc.querySelector('.ticker__track');
-    if (track) {
-      gsap.to(track, {
-        xPercent: -50,
-        ease: 'none',
-        duration: 22,
-        repeat: -1
-      });
-    }
-
-    /* Deeper parallax on the Lisan mark as its card scrolls */
-    gsap.to('.project__mark', {
-      y: -40,
-      ease: 'none',
-      scrollTrigger: { trigger: '.project', start: 'top bottom', end: 'bottom top', scrub: true }
-    });
-
-    /* Facts + manifesto copy: gentle parallax drift for depth */
-    gsap.utils.toArray('.facts > div').forEach(function (col, i) {
-      gsap.fromTo(col, { y: 24 }, {
-        y: 0,
-        ease: 'none',
-        scrollTrigger: {
-          trigger: '.facts',
-          start: 'top 88%',
-          end: 'top 40%',
-          scrub: true
-        }
-      });
-    });
-
-    buildCursor();
-    buildMagnetic();
+    buildPinnedCases();
 
     ST.refresh();
   }
 
-  /* 3e. Custom cursor — a 1:1 vermilion dot plus a lagging ring that
-     swells over interactive targets. Desktop pointer:fine only. */
-  function buildCursor() {
-    if (!window.matchMedia('(pointer: fine)').matches) return;
+  /* Pinned horizontal case study — the signature move: while you scroll,
+     the projects section stays fixed and the track slides sideways.
+     Desktop only; phones keep the CSS vertical stack (no pin). */
+  function buildPinnedCases() {
+    var cases = doc.querySelector('[data-cases]');
+    var track = doc.querySelector('[data-cases-track]');
+    if (!cases || !track) return;
+    if (!window.matchMedia('(min-width: 900px)').matches) return;
+
     var gsap = window.gsap;
-    var dot = doc.createElement('span');
-    dot.className = 'cursor-dot';
-    var ring = doc.createElement('span');
-    ring.className = 'cursor-ring';
-    doc.body.appendChild(dot);
-    doc.body.appendChild(ring);
 
-    var x = window.innerWidth / 2, y = window.innerHeight / 2;
-    var rx = x, ry = y;
-    window.addEventListener('mousemove', function (e) { x = e.clientX; y = e.clientY; }, { passive: true });
+    /* Distance to slide = track width minus the viewport.
+       fromTo + invalidateOnRefresh: both ends re-measure on resize. */
+    function slideDistance() {
+      return Math.max(0, track.scrollWidth - window.innerWidth);
+    }
 
-    (function follow() {
-      rx += (x - rx) * 0.16;
-      ry += (y - ry) * 0.16;
-      gsap.set(dot, { x: x, y: y });
-      gsap.set(ring, { x: rx, y: ry });
-      requestAnimationFrame(follow);
-    })();
+    var tween = gsap.fromTo(track,
+      { x: function () { return -slideDistance(); } },
+      {
+        x: 0,
+        ease: 'none',
+        scrollTrigger: {
+          trigger: cases,
+          start: 'top top',
+          end: function () { return '+=' + slideDistance(); },
+          scrub: 0.6,
+          pin: true,
+          anticipatePin: 1,
+          invalidateOnRefresh: true
+        }
+      }
+    );
 
-    var hoverables = 'a, button, .project, .facts > div';
-    doc.addEventListener('mouseover', function (e) {
-      if (e.target.closest(hoverables)) ring.classList.add('is-hover');
+    /* Lisan mark drifts slowly against the track for depth */
+    gsap.fromTo('.case__mark', { y: 30 }, {
+      y: -30,
+      ease: 'none',
+      scrollTrigger: {
+        trigger: cases,
+        start: 'top top',
+        end: function () { return '+=' + slideDistance(); },
+        scrub: true
+      }
     });
-    doc.addEventListener('mouseout', function (e) {
-      if (e.target.closest(hoverables)) ring.classList.remove('is-hover');
-    });
 
-    cursorCleanup = function () {
-      dot.remove();
-      ring.remove();
-    };
-  }
-
-  /* 3f. Magnetic CTA — the two hero buttons lean gently toward the
-     pointer and spring back on leave. Subtle, not gimmicky. */
-  function buildMagnetic() {
-    var gsap = window.gsap;
-    if (!window.matchMedia('(pointer: fine)').matches) return;
-    gsap.utils.toArray('.hero__actions .btn').forEach(function (btn) {
-      btn.addEventListener('mousemove', function (e) {
-        var r = btn.getBoundingClientRect();
-        var dx = e.clientX - (r.left + r.width / 2);
-        var dy = e.clientY - (r.top + r.height / 2);
-        gsap.to(btn, { x: dx * 0.18, y: dy * 0.28, duration: 0.5, ease: 'power3.out' });
+    /* Panels reveal in sequence as they arrive */
+    gsap.utils.toArray('.case__panel').forEach(function (panel) {
+      gsap.fromTo(panel, { opacity: 0, y: 26 }, {
+        opacity: 1,
+        y: 0,
+        duration: 0.7,
+        ease: EASE,
+        scrollTrigger: {
+          trigger: panel,
+          containerAnimation: tween,
+          start: 'left 92%',
+          once: true
+        }
       });
-      btn.addEventListener('mouseleave', function () {
-        gsap.to(btn, { x: 0, y: 0, duration: 0.6, ease: 'elastic.out(1, 0.4)' });
-      });
+    });
+
+    gsap.fromTo('.case--cta .case__cta-title', { yPercent: 60, opacity: 0 }, {
+      yPercent: 0,
+      opacity: 1,
+      duration: 0.8,
+      ease: EASE,
+      scrollTrigger: {
+        trigger: '.case--cta',
+        containerAnimation: tween,
+        start: 'left 95%',
+        once: true
+      }
     });
   }
-
-  var cursorCleanup = null;
 
   function teardownMotion() {
     if (!window.gsap) return;
     heroBuilt = false;
     scrollBuilt = false;
+    if (lenis) {
+      if (lenisTick) { window.gsap.ticker.remove(lenisTick); lenisTick = null; }
+      lenis.destroy();
+      lenis = null;
+    }
+    revertSplits();
     window.ScrollTrigger.getAll().forEach(function (st) { st.kill(); });
     window.gsap.killTweensOf('*');
     /* killTweensOf does not clear inline styles — restore visibility */
-    window.gsap.set('.line-mask > .display__line', { yPercent: 0 });
     window.gsap.set(['.hero__meta', '.hero__lead', '.hero__foot'], { opacity: 1, y: 0 });
     window.gsap.set('.hero__brand', { opacity: 1, scale: 1 });
     window.gsap.set('.reveal', { opacity: 1, y: 0 });
     window.gsap.set('.principle', { opacity: 1, y: 0 });
-    window.gsap.set('.project', { opacity: 1, y: 0, scale: 1 });
     window.gsap.set('.section-rule', { scaleX: 1 });
-    window.gsap.set('.project__mark', { y: 0 });
     window.gsap.set('.hero__brand .plate', { y: 0 });
-    window.gsap.set('.hero__inner', { y: 0, opacity: 1 });
-    window.gsap.set('.facts > div', { y: 0 });
-    window.gsap.set('.hero__actions .btn', { x: 0, y: 0 });
-    if (cursorCleanup) cursorCleanup();
+    window.gsap.set('.hero__brand .brand__frame', { y: 0 });
+    window.gsap.set('.cases__track', { x: 0 });
+    window.gsap.set('.case__mark', { y: 0 });
+    window.gsap.set('.case__panel', { opacity: 1, y: 0 });
+    window.gsap.set('.case--cta .case__cta-title', { yPercent: 0, opacity: 1 });
     root.classList.remove('has-motion');
   }
 
@@ -458,7 +473,8 @@
   /* Respect a runtime change of the reduced-motion preference. */
   var motionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
   var onMotionPref = function () {
-    if (motionMq.matches) {
+    prefersReduced = motionMq.matches;
+    if (motionMq.matches && !motionForced) {
       teardownMotion();
     } else {
       buildHero();
@@ -469,24 +485,46 @@
   else if (motionMq.addListener) motionMq.addListener(onMotionPref);
 
   /* 3c. ?tour — automatic guided scroll through the whole page.
-     Open /?tour to watch every animation fire, section by section. */
-  if (/[?&]tour\b/.test(window.location.search) && (motionForced || !prefersReduced)) {
-    (function tour() {
-      var ids = ['studio', 'approach', 'projects', 'philosophy', 'contact'];
-      var i = 0;
-      function next() {
-        if (i >= ids.length) {
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-          return;
-        }
-        var el = doc.getElementById(ids[i++]);
-        if (!el) { next(); return; }
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        setTimeout(next, 2400);
-      }
-      /* wait for the hero entrance to finish first */
-      setTimeout(next, 4600);
+     Open /?tour to watch every animation fire, section by section.
+     Projects gets extra dwell time to show the pinned horizontal slide. */
+  function runTour() {
+    function scrollToY(y, dur) {
+      if (lenis && lenis.scrollTo) { lenis.scrollTo(y, { duration: dur || 1.4 }); }
+      else { window.scrollTo({ top: y, behavior: 'smooth' }); }
+    }
+    function absY(el) { return el.getBoundingClientRect().top + window.scrollY - 24; }
+    function pinnedProjectsDistance() {
+      var track = doc.querySelector('[data-cases-track]');
+      if (!track || window.innerWidth < 900) return 0;
+      return Math.max(0, track.scrollWidth - window.innerWidth);
+    }
+    var steps = [];
+    ['studio', 'approach'].forEach(function (id) {
+      var el = doc.getElementById(id);
+      if (el) steps.push({ y: function () { return absY(el); }, dwell: 2400 });
+    });
+    var proj = doc.getElementById('projects');
+    if (proj) {
+      steps.push({ y: function () { return absY(proj); }, dwell: 1800 });
+      steps.push({ y: function () { return absY(proj) + pinnedProjectsDistance(); }, dwell: 2600 });
+    }
+    ['philosophy', 'contact'].forEach(function (id) {
+      var el = doc.getElementById(id);
+      if (el) steps.push({ y: function () { return absY(el); }, dwell: 2400 });
+    });
+
+    var i = 0;
+    (function next() {
+      if (i >= steps.length) { scrollToY(0, 1.6); return; }
+      var step = steps[i++];
+      scrollToY(Math.max(0, step.y()), 1.5);
+      setTimeout(next, step.dwell + 1700);
     })();
+  }
+
+  if (/[?&]tour\b/.test(window.location.search) && (motionForced || !prefersReduced)) {
+    /* wait for the hero entrance to finish first */
+    setTimeout(runTour, 4600);
   }
 
   /* ---------------------------------------------------------
@@ -554,14 +592,7 @@
     });
     document.getElementById('dp-tour').addEventListener('click', function () {
       if (!window.gsap) { alert('GSAP is not loaded — hard-reload (Ctrl+Shift+R) first.'); return; }
-      var ids = ['studio', 'approach', 'projects', 'philosophy', 'contact'];
-      var i = 0;
-      (function next() {
-        if (i >= ids.length) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-        var el = doc.getElementById(ids[i++]);
-        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        setTimeout(next, 2400);
-      })();
+      runTour();
     });
   }
 
