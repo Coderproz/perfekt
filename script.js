@@ -299,7 +299,7 @@
       scrollTrigger: { trigger: '.principles', start: 'top 82%', once: true }
     });
 
-    /* Project card settles in; its mark drifts on scroll */
+    /* Project card settles in; its mark drifts on scroll (see below) */
     gsap.fromTo('.project', { opacity: 0, y: 56, scale: 0.985 }, {
       opacity: 1,
       y: 0,
@@ -308,23 +308,119 @@
       ease: EASE,
       scrollTrigger: { trigger: '.project', start: 'top 84%', once: true }
     });
-    gsap.to('.project__mark', {
-      y: -26,
-      ease: 'none',
-      scrollTrigger: { trigger: '.project', start: 'top bottom', end: 'bottom top', scrub: true }
-    });
 
-    /* Hero mark parallax (desktop) */
+    /* Hero recedes: the whole hero drifts up and fades as you leave it.
+       (desktop) — the signature "cinematic" moment. */
     if (window.matchMedia('(min-width: 900px)').matches) {
+      gsap.to('.hero__inner', {
+        y: -90,
+        opacity: 0.35,
+        ease: 'none',
+        scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom 30%', scrub: 0.5 }
+      });
       gsap.to('.hero__brand .brand__frame', {
-        y: 34,
+        y: 46,
         ease: 'none',
         scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true }
       });
     }
 
+    /* Infinite keyword ticker — a continuous, seamless horizontal loop.
+       Moves one group-width (50% of the doubled track) then repeats. */
+    var track = doc.querySelector('.ticker__track');
+    if (track) {
+      gsap.to(track, {
+        xPercent: -50,
+        ease: 'none',
+        duration: 22,
+        repeat: -1
+      });
+    }
+
+    /* Deeper parallax on the Lisan mark as its card scrolls */
+    gsap.to('.project__mark', {
+      y: -40,
+      ease: 'none',
+      scrollTrigger: { trigger: '.project', start: 'top bottom', end: 'bottom top', scrub: true }
+    });
+
+    /* Facts + manifesto copy: gentle parallax drift for depth */
+    gsap.utils.toArray('.facts > div').forEach(function (col, i) {
+      gsap.fromTo(col, { y: 24 }, {
+        y: 0,
+        ease: 'none',
+        scrollTrigger: {
+          trigger: '.facts',
+          start: 'top 88%',
+          end: 'top 40%',
+          scrub: true
+        }
+      });
+    });
+
+    buildCursor();
+    buildMagnetic();
+
     ST.refresh();
   }
+
+  /* 3e. Custom cursor — a 1:1 vermilion dot plus a lagging ring that
+     swells over interactive targets. Desktop pointer:fine only. */
+  function buildCursor() {
+    if (!window.matchMedia('(pointer: fine)').matches) return;
+    var gsap = window.gsap;
+    var dot = doc.createElement('span');
+    dot.className = 'cursor-dot';
+    var ring = doc.createElement('span');
+    ring.className = 'cursor-ring';
+    doc.body.appendChild(dot);
+    doc.body.appendChild(ring);
+
+    var x = window.innerWidth / 2, y = window.innerHeight / 2;
+    var rx = x, ry = y;
+    window.addEventListener('mousemove', function (e) { x = e.clientX; y = e.clientY; }, { passive: true });
+
+    (function follow() {
+      rx += (x - rx) * 0.16;
+      ry += (y - ry) * 0.16;
+      gsap.set(dot, { x: x, y: y });
+      gsap.set(ring, { x: rx, y: ry });
+      requestAnimationFrame(follow);
+    })();
+
+    var hoverables = 'a, button, .project, .facts > div';
+    doc.addEventListener('mouseover', function (e) {
+      if (e.target.closest(hoverables)) ring.classList.add('is-hover');
+    });
+    doc.addEventListener('mouseout', function (e) {
+      if (e.target.closest(hoverables)) ring.classList.remove('is-hover');
+    });
+
+    cursorCleanup = function () {
+      dot.remove();
+      ring.remove();
+    };
+  }
+
+  /* 3f. Magnetic CTA — the two hero buttons lean gently toward the
+     pointer and spring back on leave. Subtle, not gimmicky. */
+  function buildMagnetic() {
+    var gsap = window.gsap;
+    if (!window.matchMedia('(pointer: fine)').matches) return;
+    gsap.utils.toArray('.hero__actions .btn').forEach(function (btn) {
+      btn.addEventListener('mousemove', function (e) {
+        var r = btn.getBoundingClientRect();
+        var dx = e.clientX - (r.left + r.width / 2);
+        var dy = e.clientY - (r.top + r.height / 2);
+        gsap.to(btn, { x: dx * 0.18, y: dy * 0.28, duration: 0.5, ease: 'power3.out' });
+      });
+      btn.addEventListener('mouseleave', function () {
+        gsap.to(btn, { x: 0, y: 0, duration: 0.6, ease: 'elastic.out(1, 0.4)' });
+      });
+    });
+  }
+
+  var cursorCleanup = null;
 
   function teardownMotion() {
     if (!window.gsap) return;
@@ -342,6 +438,10 @@
     window.gsap.set('.section-rule', { scaleX: 1 });
     window.gsap.set('.project__mark', { y: 0 });
     window.gsap.set('.hero__brand .plate', { y: 0 });
+    window.gsap.set('.hero__inner', { y: 0, opacity: 1 });
+    window.gsap.set('.facts > div', { y: 0 });
+    window.gsap.set('.hero__actions .btn', { x: 0, y: 0 });
+    if (cursorCleanup) cursorCleanup();
     root.classList.remove('has-motion');
   }
 
